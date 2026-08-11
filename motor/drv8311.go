@@ -37,9 +37,9 @@ const (
 func DefaultSettings() settings.Settings {
 	return settings.Settings{
 		Neutral:           q16.DegToRad(q16.FromFloat32(0)),       // [deg]
-		HalfOfL2L:         q16.DegToRad(q16.FromFloat32(540 / 2)), // [deg]
+		HalfOfL2L:         q16.DegToRad(q16.FromFloat32(270 / 2)), // [deg]
 		KLock:             q16.FromFloat32(1.5),                   // [N·m/rad]
-		KSpring:           q16.FromFloat32(0.5),                   // [N·m/rad]
+		KSpring:           q16.FromFloat32(0.2),                   // [N·m/rad]
 		KSpringDeadBand:   q16.DegToRad(q16.FromFloat32(3)),       // [deg]
 		KSpringLimit:      q16.FromFloat32(0.03),                  // [0.0, 1.0]
 		KDamper:           q16.FromFloat32(0.0),                   // [N·m·s/rad] Damper (minus: cogging torque cancel)
@@ -47,12 +47,12 @@ func DefaultSettings() settings.Settings {
 		KInertia:          q16.FromFloat32(0.0),                   // [N·m·s²/rad] inertia
 		KInertiaDeadBand:  q16.FromFloat32(0.1),                   // [rad/s²]
 		KFriction:         q16.FromFloat32(0.003),                 // [N·m·s/rad] friction
-		KFrictionDeadBand: q16.DegToRad(q16.FromFloat32(0)),       // [deg]
+		KFrictionDeadBand: q16.FromFloat32(0.0),                   // [rad]
 		Backlash:          q16.DegToRad(q16.FromFloat32(1)),       // [deg]
 		MinOut:            q16.FromFloat32(0.0),                   // [0.0, 1.0]
 		MaxOut:            q16.FromFloat32(1.0),                   // [0.0, 1.0]
 		MaxSpeed:          q16.FromFloat32(6.0),                   // [rad/s]
-		KBrake:            q16.FromFloat32(0.05),                  // [N·m·s/rad] Damper (normaly minus)
+		KBrake:            q16.FromFloat32(0.05),                  // [N·m·s/rad] Damper
 	}
 }
 
@@ -149,23 +149,25 @@ func (m *DRV8311) State() (*State, error) {
 	}
 	curValue := int32(binary.LittleEndian.Uint32(cur.Data[4:8])) // [100*mA]
 
-	if err := m.write(0x11, []byte{0x35, 0x70, 0, 0, 0, 0, 0, 0}); err != nil {
-		return nil, err
-	}
-	tmp, err := m.read()
-	if err != nil {
-		return nil, err
-	}
-	tmpValue := int32(binary.LittleEndian.Uint32(tmp.Data[4:8])) // [100*℃]
+	/*
+		if err := m.write(0x11, []byte{0x35, 0x70, 0, 0, 0, 0, 0, 0}); err != nil {
+			return nil, err
+		}
+		tmp, err := m.read()
+		if err != nil {
+			return nil, err
+		}
+		tmpValue := int32(binary.LittleEndian.Uint32(tmp.Data[4:8])) // [100*℃]
+	*/
 
 	const rpm100ToRadQ16 int64 = 4499045 // round((π / 3000) * 2^16)
 	const mA100ToQ16Q16 int64 = 42949673 // round(2^16 / 100)
 	const deg100ToRadQ16 int64 = 749841  // round((π / 18000) * 2^16)
 	return &State{
-		Velocity:    q16.Fixed((int64(velValue) * rpm100ToRadQ16) >> q16.ShiftBits),
-		Current:     q16.Fixed((int64(curValue) * mA100ToQ16Q16) >> q16.ShiftBits),
-		Angle:       q16.Fixed((int64(posValue) * deg100ToRadQ16) >> q16.ShiftBits),
-		Temperature: q16.Fixed(tmpValue << q16.ShiftBits),
+		Velocity: q16.Fixed((int64(velValue) * rpm100ToRadQ16) >> q16.ShiftBits),
+		Current:  q16.Fixed((int64(curValue) * mA100ToQ16Q16) >> q16.ShiftBits),
+		Angle:    q16.Fixed((int64(posValue) * deg100ToRadQ16) >> q16.ShiftBits),
+		//Temperature: q16.Fixed(tmpValue << q16.ShiftBits),
 	}, nil
 }
 

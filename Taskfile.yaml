@@ -4,6 +4,8 @@ environment:
   GOTOOLCHAIN: go1.26.5
 
 vars:
+  NAME:
+    sh: basename $(go list)
   TAGS: "ddt1502"
   DEST: "/d/"
   SERIAL: "usb"
@@ -18,9 +20,6 @@ tasks:
       - tinygo test ./...
 
   docker:
-    vars:
-      NAME:
-        sh: basename $(go list)
     cmds:
       - docker build --platform linux/amd64 --rm -t localhost/tinygo .
       - mkdir -p dist

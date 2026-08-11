@@ -46,12 +46,12 @@ func DefaultSettings() settings.Settings {
 		KInertia:          q16.FromFloat32(-0.03),                 // [N·m·s²/rad] inertia
 		KInertiaDeadBand:  q16.FromFloat32(0.1),                   // [rad/s²]
 		KFriction:         q16.FromFloat32(0.0),                   // [N·m·s/rad] friction
-		KFrictionDeadBand: q16.DegToRad(q16.FromFloat32(0)),       // [deg]
+		KFrictionDeadBand: q16.FromFloat32(0),                     // [rad]
 		Backlash:          q16.DegToRad(q16.FromFloat32(1)),       // [deg]
 		MinOut:            q16.FromFloat32(0.0),                   // [0.0, 1.0]
 		MaxOut:            q16.FromFloat32(1.0),                   // [0.0, 1.0]
 		MaxSpeed:          q16.FromFloat32(1.0),                   // [rad/s]
-		KBrake:            q16.FromFloat32(0.5),                   // [N·m·s/rad] Damper (normaly minus)
+		KBrake:            q16.FromFloat32(0.5),                   // [N·m·s/rad] Damper
 	}
 }
 

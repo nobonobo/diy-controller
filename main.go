@@ -80,13 +80,11 @@ func main() {
 	}()
 	for range tick.C {
 		cnt++
-		/*
-			if (cnt/500)%2 == 0 {
-				board.LED2.Low()
-			} else {
-				board.LED2.High()
-			}
-		*/
+		if (cnt/500)%2 == 0 {
+			board.LED2.Low()
+		} else {
+			board.LED2.High()
+		}
 		state, err := mot.State()
 		if err != nil {
 			//println(err)
@@ -104,12 +102,19 @@ func main() {
 		if cnt%10 == 0 {
 			js.SetAxis(0, steering)
 			js.SetAxis(2, steering)
+			if WithTrigger {
+				slider1, slider2 := TriggerUpdate()
+				js.SetAxis(4, int(slider1))
+				js.SetAxis(5, int(slider2))
+			}
 			gamepad := cntl.GamePad()
 			if gamepad != nil {
 				js.SetAxis(1, int(gamepad.YAxis))
 				js.SetAxis(3, int(gamepad.RxAxis))
-				js.SetAxis(4, int(gamepad.RyAxis))
-				js.SetAxis(5, int(gamepad.RzAxis))
+				if !WithTrigger {
+					js.SetAxis(4, int(gamepad.RyAxis))
+					js.SetAxis(5, int(gamepad.RzAxis))
+				}
 				js.Buttons[0] = byte(gamepad.Buttons & 0xff)
 				js.Buttons[1] = byte(gamepad.Buttons >> 8 & 0xff)
 				js.SetHat(0, joystick.HatDirection(gamepad.Hat))
