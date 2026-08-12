@@ -40,18 +40,18 @@ func DefaultSettings() settings.Settings {
 		HalfOfL2L:         q16.DegToRad(q16.FromFloat32(270 / 2)), // [deg]
 		KLock:             q16.FromFloat32(1.5),                   // [N·m/rad]
 		KSpring:           q16.FromFloat32(0.2),                   // [N·m/rad]
-		KSpringDeadBand:   q16.DegToRad(q16.FromFloat32(3)),       // [deg]
+		KSpringDeadBand:   q16.DegToRad(q16.FromFloat32(0)),       // [deg]
 		KSpringLimit:      q16.FromFloat32(0.03),                  // [0.0, 1.0]
-		KDamper:           q16.FromFloat32(0.0),                   // [N·m·s/rad] Damper (minus: cogging torque cancel)
+		KDamper:           q16.FromFloat32(0.0005),                // [N·m·s/rad] Damper (minus: cogging torque cancel)
 		KDamperDeadBand:   q16.FromFloat32(0.05),                  // [rad/s]
 		KInertia:          q16.FromFloat32(0.0),                   // [N·m·s²/rad] inertia
 		KInertiaDeadBand:  q16.FromFloat32(0.1),                   // [rad/s²]
-		KFriction:         q16.FromFloat32(0.003),                 // [N·m·s/rad] friction
+		KFriction:         q16.FromFloat32(0.0005),                // [N·m·s/rad] friction
 		KFrictionDeadBand: q16.FromFloat32(0.0),                   // [rad]
 		Backlash:          q16.DegToRad(q16.FromFloat32(1)),       // [deg]
 		MinOut:            q16.FromFloat32(0.0),                   // [0.0, 1.0]
 		MaxOut:            q16.FromFloat32(1.0),                   // [0.0, 1.0]
-		MaxSpeed:          q16.FromFloat32(6.0),                   // [rad/s]
+		MaxSpeed:          q16.FromFloat32(4.0),                   // [rad/s]
 		KBrake:            q16.FromFloat32(0.05),                  // [N·m·s/rad] Damper
 	}
 }
@@ -69,7 +69,9 @@ func powToMax(v q16.Fixed) int64 {
 var _ = (Motor)((*DRV8311)(nil))
 
 type DRV8311 struct {
-	can *mcp2515.Device
+	can       *mcp2515.Device
+	lastTime  time.Time
+	lastAngle q16.Fixed
 }
 
 func New(can *mcp2515.Device) *DRV8311 {
@@ -122,14 +124,16 @@ func (m *DRV8311) Setup() error {
 
 // State drv8311からモーターステータスを取得する
 func (m *DRV8311) State() (*State, error) {
-	if err := m.write(0x11, []byte{0x30, 0x70, 0, 0, 0, 0, 0, 0}); err != nil {
-		return nil, err
-	}
-	vel, err := m.read()
-	if err != nil {
-		return nil, err
-	}
-	velValue := int32(binary.LittleEndian.Uint32(vel.Data[4:8])) // [100*rpm]
+	/*
+		if err := m.write(0x11, []byte{0x30, 0x70, 0, 0, 0, 0, 0, 0}); err != nil {
+			return nil, err
+		}
+		vel, err := m.read()
+		if err != nil {
+			return nil, err
+		}
+		velValue := int32(binary.LittleEndian.Uint32(vel.Data[4:8])) // [100*rpm]
+	*/
 
 	if err := m.write(0x11, []byte{0x31, 0x70, 0, 0, 0, 0, 0, 0}); err != nil {
 		return nil, err
@@ -138,7 +142,19 @@ func (m *DRV8311) State() (*State, error) {
 	if err != nil {
 		return nil, err
 	}
+	const deg100ToRadQ16 int64 = 749841                          // round((π / 18000) * 2^16)
 	posValue := int32(binary.LittleEndian.Uint32(pos.Data[4:8])) // [100*deg]
+	angle := q16.Fixed((int64(posValue) * deg100ToRadQ16) >> q16.ShiftBits)
+	velocity := q16.Zero
+	now := time.Now()
+	if !m.lastTime.IsZero() {
+		delta := q16.FromDuration(now.Sub(m.lastTime))
+		if delta > q16.Zero {
+			velocity = q16.Div(angle-m.lastAngle, delta)
+		}
+	}
+	m.lastAngle = angle
+	m.lastTime = now
 
 	if err := m.write(0x11, []byte{0x32, 0x70, 0, 0, 0, 0, 0, 0}); err != nil {
 		return nil, err
@@ -160,13 +176,12 @@ func (m *DRV8311) State() (*State, error) {
 		tmpValue := int32(binary.LittleEndian.Uint32(tmp.Data[4:8])) // [100*℃]
 	*/
 
-	const rpm100ToRadQ16 int64 = 4499045 // round((π / 3000) * 2^16)
+	//const rpm100ToRadQ16 int64 = 4499045 // round((π / 3000) * 2^16)
 	const mA100ToQ16Q16 int64 = 42949673 // round(2^16 / 100)
-	const deg100ToRadQ16 int64 = 749841  // round((π / 18000) * 2^16)
 	return &State{
-		Velocity: q16.Fixed((int64(velValue) * rpm100ToRadQ16) >> q16.ShiftBits),
+		Velocity: velocity, //q16.Fixed((int64(velValue) * rpm100ToRadQ16) >> q16.ShiftBits),
 		Current:  q16.Fixed((int64(curValue) * mA100ToQ16Q16) >> q16.ShiftBits),
-		Angle:    q16.Fixed((int64(posValue) * deg100ToRadQ16) >> q16.ShiftBits),
+		Angle:    angle,
 		//Temperature: q16.Fixed(tmpValue << q16.ShiftBits),
 	}, nil
 }
