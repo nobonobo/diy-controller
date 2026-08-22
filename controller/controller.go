@@ -57,6 +57,9 @@ func New(effectPool *effects.EffectPool) *Controller {
 		// systemEffects は MaxSystemEffects サイズのヒープ上にスライスを確保し、Effectポインタ群を初期化する。
 		systemEffects: effects.NewEffectPool(MaxSystemEffects),
 		velocityLPF:   NewLPF(VelCutOffLPFAlpha),
+		gamepad: &service.GamePad{
+			Hat: 8,
+		},
 	}
 	return c
 }
