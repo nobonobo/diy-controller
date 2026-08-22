@@ -36,23 +36,23 @@ const (
 // DefaultSettings デフォルト設定
 func DefaultSettings() settings.Settings {
 	return settings.Settings{
-		Neutral:           q16.DegToRad(q16.FromFloat32(0)),       // [deg]
+		Neutral:           q16.DegToRad(q16.FromFloat32(3)),       // [deg]
 		HalfOfL2L:         q16.DegToRad(q16.FromFloat32(270 / 2)), // [deg]
 		KLock:             q16.FromFloat32(1.5),                   // [N·m/rad]
-		KSpring:           q16.FromFloat32(0.2),                   // [N·m/rad]
+		KSpring:           q16.FromFloat32(0.1),                   // [N·m/rad]
 		KSpringDeadBand:   q16.DegToRad(q16.FromFloat32(0)),       // [deg]
 		KSpringLimit:      q16.FromFloat32(0.03),                  // [0.0, 1.0]
 		KDamper:           q16.FromFloat32(0.0005),                // [N·m·s/rad] Damper (minus: cogging torque cancel)
-		KDamperDeadBand:   q16.FromFloat32(0.05),                  // [rad/s]
+		KDamperDeadBand:   q16.FromFloat32(0.1),                   // [rad/s]
 		KInertia:          q16.FromFloat32(0.0),                   // [N·m·s²/rad] inertia
 		KInertiaDeadBand:  q16.FromFloat32(0.1),                   // [rad/s²]
-		KFriction:         q16.FromFloat32(0.0005),                // [N·m·s/rad] friction
+		KFriction:         q16.FromFloat32(0.0),                   // [N·m·s/rad] friction
 		KFrictionDeadBand: q16.FromFloat32(0.0),                   // [rad]
-		Backlash:          q16.DegToRad(q16.FromFloat32(1)),       // [deg]
+		Backlash:          q16.DegToRad(q16.FromFloat32(0)),       // [deg]
 		MinOut:            q16.FromFloat32(0.0),                   // [0.0, 1.0]
 		MaxOut:            q16.FromFloat32(1.0),                   // [0.0, 1.0]
-		MaxSpeed:          q16.FromFloat32(4.0),                   // [rad/s]
-		KBrake:            q16.FromFloat32(0.05),                  // [N·m·s/rad] Damper
+		MaxSpeed:          q16.FromFloat32(10.0),                  // [rad/s]
+		KBrake:            q16.FromFloat32(0.001),                 // [N·m·s/rad] Damper
 	}
 }
 
