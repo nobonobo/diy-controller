@@ -4,6 +4,7 @@ import (
 	"github.com/nobonobo/q16"
 
 	"github.com/nobonobo/diy-controller/settings"
+	"github.com/nobonobo/diy-controller/utils"
 )
 
 // NewEffects は指定された最大サイズのエフェクト配列をヒープ上に確保して作成します。
@@ -85,17 +86,23 @@ func (e *EffectPool) Get(idx uint8) *Effect {
 	return res
 }
 
-func (e *EffectPool) Start(id uint8) {
-	id = id - 1
+func (e *EffectPool) Start(idx uint8) {
+	id := idx - 1
 	if int(id) >= 0 && int(id) < len(e.effects) {
 		e.effects[id].Start()
+		utils.PrintString("EStart: ")
+		utils.PrintUint(uint64(idx))
+		utils.Println()
 	}
 }
 
-func (e *EffectPool) Stop(id uint8) {
-	id = id - 1
+func (e *EffectPool) Stop(idx uint8) {
+	id := idx - 1
 	if int(id) >= 0 && int(id) < len(e.effects) {
 		e.effects[id].Stop()
+		utils.PrintString("EStop: ")
+		utils.PrintUint(uint64(idx))
+		utils.Println()
 	}
 }
 

@@ -9,8 +9,8 @@ COPY ./go.mod /app/
 COPY ./go.sum /app/
 WORKDIR /app
 RUN go mod download
-ENV TAG=drv8311
+ENV TAG=drv8311 OPT=
 COPY ./ /app/
 RUN cd $(tinygo env TINYGOROOT) && patch -p1 < /app/usb-fix.patch
 # RUN go mod tidy
-CMD ["bash", "-c", "tinygo build -target pico -tags ${TAG} -o output.uf2 . && cat output.uf2"]
+CMD ["bash", "-c", "tinygo build -target pico -tags ${TAG} ${OPT} -o output.uf2 . && cat output.uf2"]

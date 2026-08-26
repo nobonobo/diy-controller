@@ -1,6 +1,6 @@
 //go:build !debug
 
-package pid
+package utils
 
 func PrintInt(a any)       {}
 func PrintUint(a any)      {}

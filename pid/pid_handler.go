@@ -12,6 +12,7 @@ import (
 	"github.com/nobonobo/q16"
 
 	"github.com/nobonobo/diy-controller/effects"
+	"github.com/nobonobo/diy-controller/utils"
 )
 
 // ============================================================================
@@ -86,9 +87,11 @@ func (m *PIDHandler) RxHandler(b []byte) {
 		return
 	}
 	reportId := b[0]
-	PrintString("Rx:")
-	PrintBytes(b)
-	Println()
+	/*
+		utils.PrintString("Rx:")
+		utils.PrintBytes(b)
+		utils.Println()
+	*/
 	switch reportId {
 	case ReportSetEffect: // 0x01 — エフェクトパラメータ設定
 		m.SetEffect(b)
@@ -286,38 +289,45 @@ func (m *PIDHandler) SetProtocol(setup usb.Setup) bool {
 // Returns:
 //   - true: 処理が成功した場合、false: 未対応のリクエスト
 func (m *PIDHandler) SetupHandler(setup usb.Setup) bool {
-	PrintString("Setup:")
-	PrintString(" tp:")
-	PrintUint(uint64(setup.BmRequestType))
-	PrintString(" rq:")
-	PrintInt(int64(setup.BRequest))
-	PrintString(" id:")
-	PrintInt(int64(setup.WIndex))
-	PrintString(" wv:")
-	PrintUint(uint64(setup.WValueH<<8 | setup.WValueL))
-	PrintString(" ln:")
-	PrintInt(int64(setup.WLength))
-	Println()
+	utils.PrintString("Setup:")
+	utils.PrintString(" tp:")
+	utils.PrintUint(uint64(setup.BmRequestType))
+	utils.PrintString(" rq:")
+	utils.PrintInt(int64(setup.BRequest))
+	utils.PrintString(" id:")
+	utils.PrintInt(int64(setup.WIndex))
+	utils.PrintString(" wv:")
+	utils.PrintUint(uint64(setup.WValueH<<8 | setup.WValueL))
+	utils.PrintString(" ln:")
+	utils.PrintInt(int64(setup.WLength))
 	switch setup.BmRequestType {
 	case usb.REQUEST_DEVICETOHOST_CLASS_INTERFACE: //usb.GET_REPORT: // デバイスからホストへ（クラス指定、インターフェース）
 		switch setup.BRequest {
 		case usb.GET_REPORT:
+			utils.Println()
 			return m.GetReport(setup)
 		case usb.GET_IDLE:
+			utils.Println()
 			return m.GetIdle(setup)
 		case usb.GET_PROTOCOL:
+			utils.Println()
 			return m.GetProtocol(setup)
 		}
 	case usb.REQUEST_HOSTTODEVICE_CLASS_INTERFACE: // usb.SET_REPORT: // ホストからデバイスへ（クラス指定、インターフェース）
 		switch setup.BRequest {
 		case usb.SET_REPORT:
+			utils.Println()
 			return m.SetReport(setup)
 		case usb.SET_IDLE:
+			utils.Println()
 			return m.SetIdle(setup)
 		case usb.SET_PROTOCOL:
+			utils.Println()
 			return m.SetProtocol(setup)
 		}
 	}
+	utils.PrintString(", unknown setup")
+	utils.Println()
 	return false
 }
 
@@ -401,7 +411,13 @@ func (m *PIDHandler) SetEffect(b []byte) {
 		DirectionY:            v.DirectionY,
 		StartDelay:            q16.Fixed(int32(v.StartDelay) * q16.Scale / 1000),
 	})
-	//println("SetEffect:", v.EffectBlockIndex, v.EffectType, v.Gain)
+	utils.PrintString("SetEffect: ")
+	utils.PrintUint(uint64(v.EffectBlockIndex))
+	utils.PrintString(", ")
+	utils.PrintUint(uint64(v.EffectType))
+	utils.PrintString(", ")
+	utils.PrintUint(uint64(v.Gain))
+	utils.Println()
 }
 
 // SetEnvelope はHIDレポート0x02（Set Envelope Output）を処理します。

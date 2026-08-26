@@ -4,6 +4,7 @@ import (
 	"github.com/nobonobo/q16"
 
 	"github.com/nobonobo/diy-controller/settings"
+	"github.com/nobonobo/diy-controller/utils"
 )
 
 type Params struct {
@@ -79,6 +80,12 @@ func (e *Effect) SetTotalDuration(totalDuration q16.Fixed) {
 }
 
 func (e *Effect) Start() {
+	utils.PrintString("state: ")
+	utils.PrintInt(int64(e.state))
+	utils.Println()
+	if e.state == EffFree {
+		e.state = EffAllocated
+	}
 	if e.state == EffAllocated {
 		e.elapsedTime = q16.Zero
 		e.state = EffPlaying
@@ -115,7 +122,7 @@ func (e *Effect) Clear() {
 	e.rampParam.StartMagnitude = q16.FromInt(1) // 1.0
 	e.rampParam.EndMagnitude = q16.FromInt(1)   // 1.0
 	e.envelope.AttackLevel = q16.FromInt(1)     // 1.0
-	e.envelope.FadeLevel = q16.Zero             // 0.0
+	e.envelope.FadeLevel = q16.FromInt(1)       // 1.0
 	e.envelope.AttackTime = q16.Zero            // 0 ms
 	e.envelope.FadeTime = q16.Zero              // 0 ms
 	for i := range e.conditions {
@@ -196,15 +203,40 @@ func (e *Effect) Condition(axis uint8) Condition {
 }
 
 func (e *Effect) ApplyEnvelope(torque q16.Fixed) q16.Fixed {
-	if e.elapsedTime < e.envelope.AttackTime {
-		return q16.Mul(torque, e.envelope.AttackLevel)
-	}
-	if e.totalDuration > 0 {
-		if e.elapsedTime > e.totalDuration-e.envelope.FadeTime {
-			return q16.Mul(torque, e.envelope.FadeLevel)
+	t := e.elapsedTime
+	// Fadeを最優先
+	if e.totalDuration > 0 && e.envelope.FadeTime > 0 {
+		fadeStart := e.totalDuration
+		// FadeTime >= totalDuration の場合は、開始時からFade
+		if e.envelope.FadeTime >= e.totalDuration {
+			fadeStart = 0
+		} else {
+			fadeStart = e.totalDuration - e.envelope.FadeTime
+		}
+		if t >= fadeStart {
+			progress := q16.Div(
+				t-fadeStart,
+				e.envelope.FadeTime,
+			)
+			// AttackLevel → FadeLevel
+			level :=
+				e.envelope.AttackLevel +
+					q16.Mul(
+						e.envelope.FadeLevel-e.envelope.AttackLevel,
+						progress,
+					)
+			return q16.Mul(torque, level)
 		}
 	}
-	return torque
+	// Attack: 0 → AttackLevel
+	// AttackTime == 0 の場合は即座にAttackLevel
+	if e.envelope.AttackTime > 0 && t < e.envelope.AttackTime {
+		progress := q16.Div(t, e.envelope.AttackTime)
+		level := q16.Mul(e.envelope.AttackLevel, progress)
+		return q16.Mul(torque, level)
+	}
+	// Sustain
+	return q16.Mul(torque, e.envelope.AttackLevel)
 }
 
 func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {

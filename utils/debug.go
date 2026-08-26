@@ -1,6 +1,6 @@
 //go:build debug
 
-package pid
+package utils
 
 import (
 	"strconv"

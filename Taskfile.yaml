@@ -23,13 +23,18 @@ tasks:
     cmds:
       - docker build --platform linux/amd64 --rm -t localhost/tinygo .
       - mkdir -p dist
-      - docker run --platform linux/amd64 --rm -e TAG={{.TAGS}} -i localhost/tinygo > dist/{{.NAME}}-{{.TAGS}}-docker.uf2
+      - docker run --platform linux/amd64 --rm -e TAG="{{.TAGS}}" -e OPT="{{.OPT}}" -i localhost/tinygo > dist/{{.NAME}}-{{.TAGS}}-docker.uf2
   docker:all:
     cmds:
       - task: docker
         vars: { TAGS: "drv8311" }
       - task: docker
         vars: { TAGS: "ddt1502" }
+
+  docker:debug:
+    cmds:
+      - task: docker
+        vars: { TAGS: "ddt1502,debug", OPT: "-serial rtt" }
 
   build:
     vars:
