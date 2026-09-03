@@ -6,9 +6,13 @@ import (
 )
 
 var Definitions = joystick.Definitions{
-	ReportID:     1,
-	ButtonCnt:    16,
-	HatSwitchCnt: 1,
+	ReportID: 1,
+	/*
+		ButtonCnt:    16,
+		HatSwitchCnt: 2,
+	*/
+	ButtonCnt:    0,
+	HatSwitchCnt: 0,
 	AxisDefs: []joystick.Constraint{
 		{MinIn: -32767, MaxIn: 32767, MinOut: -32767, MaxOut: 32767}, // X-Axis
 		{MinIn: -32767, MaxIn: 32767, MinOut: -32767, MaxOut: 32767}, // Y-Axis
@@ -26,36 +30,33 @@ var Descriptor = d.Append([][]byte{
 	d.HIDCollectionApplication,
 	d.HIDReportID(1),
 	d.HIDCollectionPhysical,
+	/*
+		d.HIDUsagePageButton,
+		d.HIDUsageMinimum(1),
+		d.HIDUsageMaximum(16),
+		d.HIDLogicalMinimum(0),
+		d.HIDLogicalMaximum(1),
+		d.HIDReportSize(1),
+		d.HIDReportCount(16),
+		d.HIDUnitExponent(0),
+		d.HIDUnit(0),
+		d.HIDInputDataVarAbs,
 
-	d.HIDUsagePageButton,
-	d.HIDUsageMinimum(1),
-	d.HIDUsageMaximum(16),
-	d.HIDLogicalMinimum(0),
-	d.HIDLogicalMaximum(1),
-	d.HIDReportSize(1),
-	d.HIDReportCount(16),
-	d.HIDUnitExponent(0),
-	d.HIDUnit(0),
-	d.HIDInputDataVarAbs,
-
-	d.HIDUsagePageGenericDesktop,
-	d.HIDUsageDesktopHatSwitch,
-	d.HIDLogicalMinimum(0),
-	d.HIDLogicalMaximum(7),
-	d.HIDPhysicalMinimum(0),
-	d.HIDPhysicalMaximum(315),
-	d.HIDUnit(0x14),
-	d.HIDReportCount(1),
-	d.HIDReportSize(4),
-	d.HIDInputDataVarAbs,
-	d.HIDUsageDesktopHatSwitch,
-	d.HIDReportCount(1),
-	d.HIDReportSize(4),
-	d.HIDInputConstVarAbs,
-
+		d.HIDUsagePageGenericDesktop,
+		d.HIDUsageDesktopHatSwitch,
+		d.HIDLogicalMinimum(0),
+		d.HIDLogicalMaximum(7),
+		d.HIDPhysicalMinimum(0),
+		d.HIDPhysicalMaximum(315),
+		d.HIDUnit(0x14),
+		d.HIDReportCount(2),
+		d.HIDReportSize(4),
+		d.HIDInputDataVarAbs,
+	*/
 	d.HIDUsagePageGenericDesktop,
 	d.HIDUsageDesktopX,
 	d.HIDUsageDesktopY,
+	//d.HIDUsageDesktopZ,
 	d.HIDLogicalMinimum(-32767),
 	d.HIDLogicalMaximum(32767),
 	d.HIDReportSize(16),
@@ -83,6 +84,7 @@ var Descriptor = d.Append([][]byte{
 	d.HIDReportSize(16),
 	d.HIDReportCount(3),
 	d.HIDInputDataVarAbs,
+
 	d.HIDCollectionEnd,
 
 	// PID State Report
@@ -193,8 +195,8 @@ var Descriptor = d.Append([][]byte{
 		0x09, 0x55, //    Usage (Axes Enable)
 		0xA1, 0x02, //      Collection Datalink (Logical)
 		0x05, 0x01, //        Usage Page (Generic Desktop)
-		0x09, 0x30, //        Usage (X)//
-		0x09, 0x31, //        Usage (Y)//
+		0x09, 0x30, //        Usage (X)
+		0x09, 0x31, //        Usage (Y)
 		0x15, 0x00, //        Logical Minimum (0)
 		0x25, 0x01, //        Logical Maximum (1)
 		0x75, 0x01, //        Report Size (1)

@@ -240,10 +240,10 @@ func main() {
 			state, _ := js.Read()
 			//fmt.Println(state.AxisData, state.Buttons)
 			if err := svc.Send(&service.GamePad{
-				YAxis:   int16(state.AxisData[0]),
-				RxAxis:  int16(state.AxisData[1]),
-				RyAxis:  int16(state.AxisData[2]),
-				RzAxis:  int16(state.AxisData[3]),
+				YAxis:   int16((state.AxisData[0] + 32767) / 2),
+				RxAxis:  int16((state.AxisData[1] + 32767) / 2),
+				RyAxis:  int16((state.AxisData[2] + 32767) / 2),
+				RzAxis:  int16((state.AxisData[3] + 32767) / 2),
 				Buttons: uint16(state.Buttons<<8) | uint16(makeBits(buttons[:]...)&0xff),
 				Hat:     hatTable[arrowKeys],
 			}); err != nil {
