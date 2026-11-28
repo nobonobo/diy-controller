@@ -8,6 +8,7 @@ import (
 	"machine/usb/hid/joystick"
 
 	"github.com/marben/irpc"
+	"github.com/nobonobo/q16"
 
 	"github.com/nobonobo/diy-controller/board"
 	"github.com/nobonobo/diy-controller/controller"
@@ -26,6 +27,35 @@ var (
 	js   = joystick.UseSettings(pid.Definitions,
 		ph.RxHandler, ph.SetupHandler, pid.Descriptor)
 )
+
+// steeringToHID converts a controller angle to a HID
+// axis value in -32767..32767. The lock position
+// (±half) maps to full scale: the effective range is
+// shortened by half/16384 (about one sensor
+// quantization step), so the value saturates slightly
+// before the lock and both directions reach exactly
+// ±32767 at full lock despite sensor quantization.
+// The result is rounded to the nearest count.
+func steeringToHID(angle, half q16.Fixed) int {
+	h := int64(half)
+	if h <= 0 {
+		return 0
+	}
+	r := h - h/16384
+	v := 32767 * int64(angle)
+	if v >= 0 {
+		v = (v + r/2) / r
+	} else {
+		v = (v - r/2) / r
+	}
+	if v > 32767 {
+		return 32767
+	}
+	if v < -32767 {
+		return -32767
+	}
+	return int(v)
+}
 
 func run(cntl *controller.Controller) {
 	impl := &Service{controller: cntl}
@@ -93,12 +123,7 @@ func main() {
 		input.Angle = state.Angle
 		input.Velocity = state.Velocity
 		out := cntl.Update(input, 0)
-		steering := int(int64(32767) * int64(out.Angle) / int64(cntl.Settings().HalfOfL2L))
-		if steering > 32767 {
-			steering = 32767
-		} else if steering < -32767 {
-			steering = -32767
-		}
+		steering := steeringToHID(out.Angle, cntl.Settings().HalfOfL2L)
 		if cnt%10 == 0 {
 			js.SetAxis(0, steering)
 			js.SetAxis(2, steering)
