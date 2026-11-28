@@ -31,18 +31,17 @@ var (
 // steeringToHID converts a controller angle to a HID
 // axis value in -32767..32767. The lock position
 // (±half) maps to full scale: the effective range is
-// shortened by half/4096, so the value saturates
-// slightly before the lock and both directions reach
-// exactly ±32767 at full lock, even though the wheel
-// can come to rest a few sensor steps short of the
-// lock (static friction, cogging).
+// shortened by half/16384 (about one sensor
+// quantization step), so the value saturates slightly
+// before the lock and both directions reach exactly
+// ±32767 at full lock despite sensor quantization.
 // The result is rounded to the nearest count.
 func steeringToHID(angle, half q16.Fixed) int {
 	h := int64(half)
 	if h <= 0 {
 		return 0
 	}
-	r := h - h/4096
+	r := h - h/16384
 	v := 32767 * int64(angle)
 	if v >= 0 {
 		v = (v + r/2) / r

@@ -60,3 +60,14 @@ index b9e68369..7d859971 100644
  	usbcdc.inflight.Store(uint32(len(chunk)))
  	machine.SendUSBInPacket(cdcEndpointIn, chunk)
  }
+--- a/src/machine/usb/hid/joystick/state.go
++++ b/src/machine/usb/hid/joystick/state.go
+@@ -33,7 +33,7 @@
+ }
+ 
+ func fit(x, in_min, in_max int, out_min, out_max int16) int16 {
+-	return int16((x-in_min)*(int(out_max)-int(out_min))/(in_max-in_min) + int(out_min))
++	return int16((int64(x-in_min)*int64(int(out_max)-int(out_min)))/int64(in_max-in_min) + int64(out_min))
+ }
+ 
+ func fitf(x, in_min, in_max, out_min, out_max float32) float32 {
