@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	github.com/marben/irpc v0.0.2
-	github.com/nobonobo/q16 v0.0.0-20260629173311-acacaa779693
+	github.com/nobonobo/q16 v0.0.0-20261128020640-85a4691415f8
 	go.bug.st/serial v1.8.0
 	tinygo.org/x/drivers v0.35.0
 )
