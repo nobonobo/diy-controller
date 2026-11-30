@@ -531,25 +531,35 @@ func (m *PIDHandler) SetRampForce(b []byte) {
 }
 
 // SetCustomForceData はHIDレポート0x07（Set Custom Force Data Output）を処理します。
-// カスタム力波形のデータブロックを設定します。（未実装）
+// カスタム力波形のデータブロックを、指定オフセットへ書き込みます。
 //
 // Parameters:
 //   - b: ホストから受信したバイナリデータ
 func (m *PIDHandler) SetCustomForceData(b []byte) {
 	var v SetCustomForceDataOutputData
 	_ = v.UnmarshalBinary(b)
-	// TODO: implement
+	effect := m.effectPool.Get(v.EffectBlockIndex)
+	if effect == nil {
+		return
+	}
+	effect.WriteCustomData(int(v.DataOffset), v.Data[:])
 }
 
 // SetDownloadForceSample はHIDレポート0x08（Set Download Force Sample Output）を処理します。
-// ダウンロードされた力サンプルデータを設定します。（未実装）
+// ストリーミングされる力サンプルの最新値を保持します。
+// このレポートにはエフェクトブロックの指定がないため、プール内の全エフェクトへ渡します
+// （実際に参照するのは再生中のカスタム力エフェクトだけです）。
 //
 // Parameters:
 //   - b: ホストから受信したバイナリデータ
 func (m *PIDHandler) SetDownloadForceSample(b []byte) {
 	var v SetDownloadForceSampleOutputData
 	_ = v.UnmarshalBinary(b)
-	// TODO: implement
+	for i := 1; i <= m.effectPool.Len(); i++ {
+		if effect := m.effectPool.Get(uint8(i)); effect != nil {
+			effect.SetStreamSample(v.X, v.Y)
+		}
+	}
 }
 
 // EffectOperation はHIDレポート0x0A（Effect Operation Output）を処理します。
@@ -634,14 +644,21 @@ func (m *PIDHandler) DeviceGain(b []byte) {
 }
 
 // SetCustomForce はHIDレポート0x0E（Set Custom Force Output）を処理します。
-// カスタム力エフェクトのパラメータを設定します。（未実装）
+// カスタム力エフェクトのパラメータ（サンプル数・サンプル周期）を設定します。
 //
 // Parameters:
 //   - b: ホストから受信したバイナリデータ
 func (m *PIDHandler) SetCustomForce(b []byte) {
 	var v SetCustomForceOutputData
 	_ = v.UnmarshalBinary(b)
-	// TODO: implement
+	effect := m.effectPool.Get(v.EffectBlockIndex)
+	if effect == nil {
+		return
+	}
+	effect.SetCustomParam(effects.CustomParam{
+		SampleCount:  int(v.SampleCount),
+		SamplePeriod: q16.Fixed(int64(v.SamplePeriod) * int64(q16.Scale) / 1000), // ms → sec
+	})
 }
 
 // ============================================================================

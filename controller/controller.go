@@ -350,6 +350,28 @@ func (c *Controller) ShowVibration(index int) (string, error) {
 		eff.EffectParam(), eff.PeriodicParam(), eff.Envelope(), eff.TotalDuration(), eff.State(), eff.ElapsedTime()), nil
 }
 
+// SetCustomWaveform はカスタム波形（サンプル列）を振動スロットのエフェクトへ設定します。
+// samplePeriod はサンプル周期 [sec] の q16 値、samples は -127..127 のサンプル列です。
+// 再生するには別途 SetVibration で種別をカスタムに設定し、StartVibration で開始します。
+func (c *Controller) SetCustomWaveform(index int, samplePeriod int32, samples []byte, loop int32) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if index < 0 || index >= len(c.vibrationEffects) {
+		return errors.New("vibration not found")
+	}
+	eff := c.systemEffects.Get(c.vibrationEffects[index])
+	if eff == nil {
+		return errors.New("vibration not found")
+	}
+	eff.SetCustomParam(effects.CustomParam{
+		SampleCount:  len(samples),
+		SamplePeriod: q16.Fixed(samplePeriod),
+		Loop:         loop != 0,
+	})
+	eff.WriteCustomData(0, samples)
+	return nil
+}
+
 func (c *Controller) Send(params *service.GamePad) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

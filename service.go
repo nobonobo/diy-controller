@@ -110,6 +110,10 @@ func (s *Service) ShowVibration(index int) (string, error) {
 	return s.controller.ShowVibration(index)
 }
 
+func (s *Service) SetCustomWaveform(index int, samplePeriod int32, samples []byte, loop int32) error {
+	return s.controller.SetCustomWaveform(index, samplePeriod, samples, loop)
+}
+
 func (s *Service) Send(params *service.GamePad) error {
 	return s.controller.Send(params)
 }

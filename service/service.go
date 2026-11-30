@@ -42,6 +42,10 @@ type Service interface {
 	StopVibration(index int) error
 	StopAll() error
 	ShowVibration(index int) (string, error)
+	// SetCustomWaveform はカスタム波形を振動スロットへ設定します。
+	// samplePeriod はサンプル周期 [sec] の q16 値、samples は -127..127 のサンプル列（バイト列）、
+	// loop は 0=ワンショット / 1=ループ再生です。
+	SetCustomWaveform(index int, samplePeriod int32, samples []byte, loop int32) error
 	// gamepad
 	Send(params *GamePad) error
 }

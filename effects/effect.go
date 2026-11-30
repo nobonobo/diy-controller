@@ -47,6 +47,17 @@ type RampParam struct {
 	EndMagnitude   q16.Fixed // 0.0-1.0力覚の終了強度
 }
 
+// MaxCustomSamples はカスタム力エフェクトが保持できるサンプル数の上限です。
+// HIDレポートの SampleCount（uint8）の最大値に合わせています。
+const MaxCustomSamples = 255
+
+// CustomParam はカスタム力エフェクト（ダウンロード波形）のパラメータです。
+type CustomParam struct {
+	SampleCount  int       // サンプル数
+	SamplePeriod q16.Fixed // サンプル周期 [sec]
+	Loop         bool      // true の場合は波形を繰り返し再生する
+}
+
 type Condition struct {
 	CpOffset            q16.Fixed // Cpオフセット（-1.0-1.0）
 	PositiveCoefficient q16.Fixed // 正方向係数（0-1.0） // 単位: ratio (Torque = coeff * MaxTorque [Nm])
@@ -62,6 +73,14 @@ type Effect struct {
 	rampParam     RampParam
 	envelope      Envelope
 	conditions    [MaxAxisCount]Condition
+
+	// カスタム力エフェクト用（静的バッファ: 割り込み文脈でも確保なしで書ける）
+	customParam CustomParam
+	customData  [MaxCustomSamples]int8
+	customLen   int  // 書き込み済みサンプルの有効数
+	streamX     int8 // Download Force Sample の最新値（X軸）
+	streamY     int8 // Download Force Sample の最新値（Y軸）
+	streaming   bool // ストリーミングサンプルを受信済みか
 
 	state         EffectState
 	elapsedTime   q16.Fixed
@@ -89,6 +108,7 @@ func (e *Effect) Start() {
 	}
 	if e.state == EffAllocated {
 		e.elapsedTime = q16.Zero
+		e.streaming = false // 再生開始時はダウンロード波形から（ストリームは再送で有効化）
 		e.state = EffPlaying
 	}
 }
@@ -126,6 +146,12 @@ func (e *Effect) Clear() {
 	e.envelope.FadeLevel = q16.FromInt(1)       // 1.0
 	e.envelope.AttackTime = q16.Zero            // 0 ms
 	e.envelope.FadeTime = q16.Zero              // 0 ms
+	e.customParam = CustomParam{}
+	e.customData = [MaxCustomSamples]int8{}
+	e.customLen = 0
+	e.streamX = 0
+	e.streamY = 0
+	e.streaming = false
 	for i := range e.conditions {
 		e.conditions[i] = Condition{
 			CpOffset:            q16.Zero,
@@ -185,6 +211,38 @@ func (e *Effect) SetRampParam(param RampParam) {
 
 func (e *Effect) RampParam() RampParam {
 	return e.rampParam
+}
+
+func (e *Effect) SetCustomParam(param CustomParam) {
+	e.customParam = param
+}
+
+func (e *Effect) CustomParam() CustomParam {
+	return e.customParam
+}
+
+// WriteCustomData はカスタム力波形データをオフセット位置へ書き込みます。
+// 範囲外の部分は切り捨てられます。割り込み文脈から呼ばれるため、
+// 静的バッファへの書き込みのみでヒープ確保はしません。
+func (e *Effect) WriteCustomData(offset int, data []byte) {
+	for i, v := range data {
+		idx := offset + i
+		if idx < 0 || idx >= MaxCustomSamples {
+			continue
+		}
+		e.customData[idx] = int8(v)
+		if idx+1 > e.customLen {
+			e.customLen = idx + 1
+		}
+	}
+}
+
+// SetStreamSample は Download Force Sample の最新値を保持します。
+// ストリーミング中はダウンロード波形よりこちらが優先されます。
+func (e *Effect) SetStreamSample(x, y int8) {
+	e.streamX = x
+	e.streamY = y
+	e.streaming = true
 }
 
 func (e *Effect) SetEnvelope(envelope Envelope) {
@@ -425,7 +483,31 @@ func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {
 		}
 		return q16.Mul(e.gains.FrictionGain, torque)
 	case EffCustom:
-		return q16.Zero
+		// ストリーミング（Download Force Sample）が有効なら最新サンプルを出す
+		if e.streaming {
+			s := e.streamX
+			if axis == 1 {
+				s = e.streamY
+			}
+			torque = q16.Div(q16.FromInt(int(s)), q16.FromInt(127))
+			return q16.Mul(e.gains.CustomGain, q16.Mul(e.param.Gain, e.ApplyEnvelope(torque)))
+		}
+		// ダウンロード波形: 経過時間 / サンプル周期 でサンプルを引く
+		count := e.customParam.SampleCount
+		if count > e.customLen {
+			count = e.customLen
+		}
+		if count == 0 || e.customParam.SamplePeriod == q16.Zero {
+			return q16.Zero
+		}
+		idx := q16.Div(e.elapsedTime, e.customParam.SamplePeriod).Int()
+		if e.customParam.Loop {
+			idx %= count // ループ再生: 波形の先頭へ巻き戻る
+		} else if idx >= count {
+			idx = count - 1 // 最終サンプルで保持（終了は総時間の自動停止に任せる）
+		}
+		torque = q16.Div(q16.FromInt(int(e.customData[idx])), q16.FromInt(127))
+		return q16.Mul(e.gains.CustomGain, q16.Mul(e.param.Gain, e.ApplyEnvelope(torque)))
 	}
 	return q16.Zero
 }
