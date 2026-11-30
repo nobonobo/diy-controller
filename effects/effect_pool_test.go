@@ -245,3 +245,120 @@ func TestTriggerButtonGatesOutput(t *testing.T) {
 		t.Errorf("trigger pressed: torque = %v, want %v", got, -half)
 	}
 }
+
+// カスタム波形: ダウンロードしたサンプルがサンプル周期ごとに再生される
+func TestCustomForcePlayback(t *testing.T) {
+	pool := NewEffectPool(2)
+	id := pool.Allocate()
+	eff := pool.Get(id)
+	eff.SetEffectParam(EffectParam{EffectType: EffCustom, Gain: q16.FromInt(1)})
+	eff.SetCustomParam(CustomParam{
+		SampleCount:  3,
+		SamplePeriod: q16.Div(q16.FromInt(1), q16.FromInt(10)), // 100ms
+	})
+	eff.WriteCustomData(0, []byte{127, 0, 129}) // +127, 0, -127
+	eff.Start()
+
+	step := q16.Div(q16.FromInt(3), q16.FromInt(50)) // 60ms
+	params := &Params{Delta: step}
+	// t=60ms → サンプル0 (+1.0)
+	if got := pool.Calc(params, 0); !approxEq(got, q16.FromInt(1), 0.02) {
+		t.Errorf("t=60ms: torque = %v, want ≈1", got)
+	}
+	// t=120ms → サンプル1 (0)
+	if got := pool.Calc(params, 0); got != q16.Zero {
+		t.Errorf("t=120ms: torque = %v, want 0", got)
+	}
+	// t=180ms → サンプル1 のまま (0)
+	if got := pool.Calc(params, 0); got != q16.Zero {
+		t.Errorf("t=180ms: torque = %v, want 0", got)
+	}
+	// t=240ms → サンプル2 (-1.0)
+	if got := pool.Calc(params, 0); !approxEq(got, -q16.FromInt(1), 0.02) {
+		t.Errorf("t=240ms: torque = %v, want ≈-1", got)
+	}
+	// t=360ms → 範囲外は最終サンプルで保持 (-1.0)
+	pool.Calc(params, 0)
+	if got := pool.Calc(params, 0); !approxEq(got, -q16.FromInt(1), 0.02) {
+		t.Errorf("t=360ms: torque = %v, want ≈-1 (clamped)", got)
+	}
+}
+
+// カスタム波形: オフセット指定の書き込みが正しい位置に入る
+func TestCustomForceDataOffset(t *testing.T) {
+	pool := NewEffectPool(2)
+	id := pool.Allocate()
+	eff := pool.Get(id)
+	eff.SetEffectParam(EffectParam{EffectType: EffCustom, Gain: q16.FromInt(1)})
+	eff.SetCustomParam(CustomParam{
+		SampleCount:  13,
+		SamplePeriod: q16.Div(q16.FromInt(1), q16.FromInt(10)), // 100ms
+	})
+	eff.WriteCustomData(12, []byte{127})
+	eff.Start()
+
+	step := q16.Div(q16.FromInt(3), q16.FromInt(50)) // 60ms
+	params := &Params{Delta: step}
+	if got := pool.Calc(params, 0); got != q16.Zero {
+		t.Errorf("sample0: torque = %v, want 0 (no data)", got)
+	}
+	var got q16.Fixed
+	for i := 0; i < 19; i++ {
+		got = pool.Calc(params, 0)
+	}
+	// t=1200ms → サンプル12 (+1.0)
+	if !approxEq(got, q16.FromInt(1), 0.02) {
+		t.Errorf("sample12: torque = %v, want ≈1", got)
+	}
+}
+
+// カスタム波形: ストリーミングサンプルが軸ごとに反映される
+func TestCustomForceStreaming(t *testing.T) {
+	pool := NewEffectPool(2)
+	id := pool.Allocate()
+	eff := pool.Get(id)
+	eff.SetEffectParam(EffectParam{EffectType: EffCustom, Gain: q16.FromInt(1)})
+	eff.Start()
+	params := &Params{Delta: delta}
+
+	// データがなければ 0
+	if got := pool.Calc(params, 0); got != q16.Zero {
+		t.Errorf("no data: torque = %v, want 0", got)
+	}
+	eff.SetStreamSample(127, -127)
+	if got := pool.Calc(params, 0); !approxEq(got, q16.FromInt(1), 0.02) {
+		t.Errorf("stream X: torque = %v, want ≈1", got)
+	}
+	if got := pool.Calc(params, 1); !approxEq(got, -q16.FromInt(1), 0.02) {
+		t.Errorf("stream Y: torque = %v, want ≈-1", got)
+	}
+}
+
+// カスタム波形: ループ再生では末尾のあと先頭へ巻き戻る
+func TestCustomForceLoop(t *testing.T) {
+	pool := NewEffectPool(2)
+	id := pool.Allocate()
+	eff := pool.Get(id)
+	eff.SetEffectParam(EffectParam{EffectType: EffCustom, Gain: q16.FromInt(1)})
+	eff.SetCustomParam(CustomParam{
+		SampleCount:  3,
+		SamplePeriod: q16.Div(q16.FromInt(1), q16.FromInt(10)), // 100ms
+		Loop:         true,
+	})
+	eff.WriteCustomData(0, []byte{127, 0, 129}) // +127, 0, -127
+	eff.Start()
+
+	step := q16.Div(q16.FromInt(3), q16.FromInt(50)) // 60ms
+	params := &Params{Delta: step}
+	pool.Calc(params, 0) // t=60ms → サンプル0
+	pool.Calc(params, 0) // t=120ms → サンプル1
+	pool.Calc(params, 0) // t=180ms → サンプル1
+	if got := pool.Calc(params, 0); !approxEq(got, -q16.FromInt(1), 0.02) {
+		t.Fatalf("t=240ms: torque = %v, want ≈-1 (sample2)", got)
+	}
+	pool.Calc(params, 0) // t=300ms → 末尾を越える
+	// t=360ms → インデックス3 はループで 0 に巻き戻り、サンプル0 (+1.0)
+	if got := pool.Calc(params, 0); !approxEq(got, q16.FromInt(1), 0.02) {
+		t.Errorf("t=360ms: torque = %v, want ≈1 (looped to sample0)", got)
+	}
+}
