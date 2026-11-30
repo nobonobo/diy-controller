@@ -126,12 +126,16 @@ func (e *EffectPool) FreeAll() {
 }
 
 // Calc はすべてのエフェクトのトルクを計算して合計します。
+// Calc は指定軸についてすべてのエフェクトのトルクを計算して合計します。
+// 経過時間の進行（Tick）はこの呼び出し1回につき各エフェクト1回だけ行われます。
 func (e *EffectPool) Calc(params *Params, axis int) q16.Fixed {
+	if axis < 0 || axis >= MaxAxisCount {
+		return q16.Zero
+	}
 	output := q16.Zero
 	for _, effect := range e.effects {
-		for i := range MaxAxisCount {
-			output += effect.Calc(params, i)
-		}
+		effect.Tick(params.Delta)
+		output += effect.Calc(params, axis)
 	}
 	return q16.Mul(e.gains.TotalGain, q16.Mul(e.gain, output))
 }

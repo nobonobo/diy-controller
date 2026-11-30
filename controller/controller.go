@@ -164,6 +164,9 @@ func (c *Controller) SetSettings(s settings.Settings) {
 // Update 前回の呼び出しからの時差dtに基づき、仮想パラメータに従って出力値を算出する。
 // stateは現在のモーターセンサフィードバック（角度・角速度）。
 func (c *Controller) Update(state *Input, axis int) *Output {
+	// settings とエフェクトプールを SetSettings 等の書き換えから守る
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	now := time.Now()
 	dt := q16.FromDuration(now.Sub(c.prevTime))
 	c.prevTime = now
@@ -248,6 +251,8 @@ func (c *Controller) Update(state *Input, axis int) *Output {
 }
 
 func (c *Controller) SetVibration(index int, params *service.Vibration) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if index < 0 || index >= len(c.vibrationEffects) {
 		return errors.New("vibration not found")
 	}
@@ -273,6 +278,8 @@ func (c *Controller) SetVibration(index int, params *service.Vibration) error {
 }
 
 func (c *Controller) SetEnvelope(index int, params *service.Envelope) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if index < 0 || index >= len(c.vibrationEffects) {
 		return errors.New("vibration not found")
 	}
@@ -290,6 +297,8 @@ func (c *Controller) SetEnvelope(index int, params *service.Envelope) error {
 }
 
 func (c *Controller) StartVibration(index int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if index < 0 || index >= len(c.vibrationEffects) {
 		return errors.New("vibration not found")
 	}
@@ -302,6 +311,8 @@ func (c *Controller) StartVibration(index int) error {
 }
 
 func (c *Controller) StopVibration(index int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if index < 0 || index >= len(c.vibrationEffects) {
 		return errors.New("vibration not found")
 	}
@@ -314,8 +325,12 @@ func (c *Controller) StopVibration(index int) error {
 }
 
 func (c *Controller) StopAll() error {
-	for i := 0; i < len(c.vibrationEffects); i++ {
-		c.StopVibration(i)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, idx := range c.vibrationEffects {
+		if eff := c.systemEffects.Get(idx); eff != nil {
+			eff.Stop()
+		}
 	}
 	return nil
 }

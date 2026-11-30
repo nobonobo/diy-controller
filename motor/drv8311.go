@@ -4,7 +4,6 @@ package motor
 
 import (
 	"encoding/binary"
-	"runtime"
 	"time"
 
 	"github.com/nobonobo/q16"
@@ -34,15 +33,18 @@ const (
 )
 
 // DefaultSettings デフォルト設定
+// エフェクト経由の係数（KSpring/KSpringLimit/KDamper/KInertia/KFriction）は、
+// EffectPool.Calc の軸分離修正（旧実装は2軸合算で実質2倍だった）に合わせ、
+// 従来の体感を再現するため2倍の値を設定しています。
 func DefaultSettings() settings.Settings {
 	return settings.Settings{
 		Neutral:           q16.DegToRad(q16.FromFloat32(3)),       // [deg]
 		HalfOfL2L:         q16.DegToRad(q16.FromFloat32(270 / 2)), // [deg]
 		KLock:             q16.FromFloat32(1.5),                   // [N·m/rad]
-		KSpring:           q16.FromFloat32(0.1),                   // [N·m/rad]
+		KSpring:           q16.FromFloat32(0.2),                   // [N·m/rad]
 		KSpringDeadBand:   q16.DegToRad(q16.FromFloat32(0)),       // [deg]
-		KSpringLimit:      q16.FromFloat32(0.03),                  // [0.0, 1.0]
-		KDamper:           q16.FromFloat32(0.0005),                // [N·m·s/rad] Damper (minus: cogging torque cancel)
+		KSpringLimit:      q16.FromFloat32(0.06),                  // [0.0, 1.0]
+		KDamper:           q16.FromFloat32(0.001),                 // [N·m·s/rad] Damper (minus: cogging torque cancel)
 		KDamperDeadBand:   q16.FromFloat32(0.1),                   // [rad/s]
 		KInertia:          q16.FromFloat32(0.0),                   // [N·m·s²/rad] inertia
 		KInertiaDeadBand:  q16.FromFloat32(0.1),                   // [rad/s²]
@@ -89,12 +91,9 @@ func (m *DRV8311) write(typ byte, data []byte) error {
 	return m.can.Tx(id, uint8(len(data)), data)
 }
 
-// ReadFrame CANフレームを受信するまで待機し、受信したフレームを返す
+// ReadFrame CANフレームを受信するまで待機し、受信したフレームを返す（タイムアウト付き）
 func (m *DRV8311) read() (*mcp2515.CANMsg, error) {
-	for !m.can.Received() {
-		runtime.Gosched()
-	}
-	return m.can.Rx()
+	return WaitFrame(m.can)
 }
 
 // Setup drv8311モーターコントローラーを初期化する
@@ -214,7 +213,9 @@ func (m *DRV8311) Output(pow q16.Fixed) error {
 	buf := [8]byte{0x06, 0x70, 0, 0, 0, 0, 0, 0}
 	raw := powToMax(pow)
 	binary.LittleEndian.PutUint32(buf[4:8], uint32(raw))
-	err := m.write(0x12, buf[:])
-	m.read()
+	if err := m.write(0x12, buf[:]); err != nil {
+		return err
+	}
+	_, err := m.read()
 	return err
 }

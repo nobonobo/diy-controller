@@ -34,6 +34,9 @@ type PIDHandler struct {
 	// デバイスのPIDメモリプールの情報をホストに返します。
 	pidPool PIDPoolFeatureData
 
+	// ramPoolSize は実プールのブロック数から決まるRAMプール総サイズです。
+	ramPoolSize uint16
+
 	// enabled はアクチュエータが有効かどうかの状態を示すフラグです。
 	// trueの場合、力覚フィードバックが出力されます。
 	enabled bool
@@ -55,16 +58,19 @@ type PIDHandler struct {
 // Returns:
 //   - 初期化されたPIDHandlerポインタ
 func NewPIDHandler(effectPool *effects.EffectPool) *PIDHandler {
+	// 申告するプール情報は実プールのブロック数に合わせる
+	ramPoolSize := SIZE_EFFECT * uint16(effectPool.Len())
 	handler := &PIDHandler{
-		effectPool: effectPool,
+		effectPool:  effectPool,
+		ramPoolSize: ramPoolSize,
 		pidBlockLoad: PIDBlockLoadFeatureData{
-			RamPoolAvailable: MEMORY_SIZE,
+			RamPoolAvailable: ramPoolSize,
 			b:                make([]byte, 5),
 		},
 		pidPool: PIDPoolFeatureData{
 			ReportID:               7,
-			RamPoolSize:            MEMORY_SIZE,
-			MaxSimultaneousEffects: MAX_EFFECTS,
+			RamPoolSize:            ramPoolSize,
+			MaxSimultaneousEffects: uint8(effectPool.Len()),
 			MemoryManagement:       3,
 			b:                      make([]byte, 5),
 		},
@@ -139,18 +145,18 @@ var ErrorOutOfMemory = errors.New("out of memory")
 //   - エラーが発生した場合（既に満杯など）
 func (m *PIDHandler) CreateNewEffect(data CreateNewEffectFeatureData) error {
 	m.pidBlockLoad.ReportID = 6
+	// 会計を先に確認し、失敗時に確保済みブロックをリークさせない
+	if m.pidBlockLoad.RamPoolAvailable < SIZE_EFFECT {
+		m.pidBlockLoad.LoadStatus = 2 // 1=Success, 2=Full, 3=Error
+		return ErrorOutOfMemory
+	}
 	m.pidBlockLoad.EffectBlockIndex = m.effectPool.Allocate()
 	if m.pidBlockLoad.EffectBlockIndex == 0 {
 		m.pidBlockLoad.LoadStatus = 2 // 1=Success, 2=Full, 3=Error
 		return ErrorOutOfMemory
 	}
-	if m.pidBlockLoad.RamPoolAvailable > SIZE_EFFECT {
-		m.pidBlockLoad.RamPoolAvailable -= SIZE_EFFECT
-		m.pidBlockLoad.LoadStatus = 1 // 1=Success, 2=Full, 3=Error
-	} else {
-		m.pidBlockLoad.LoadStatus = 2 // 1=Success, 2=Full, 3=Error
-		return ErrorOutOfMemory
-	}
+	m.pidBlockLoad.RamPoolAvailable -= SIZE_EFFECT
+	m.pidBlockLoad.LoadStatus = 1 // 1=Success, 2=Full, 3=Error
 	return nil
 }
 
@@ -366,8 +372,7 @@ func (m *PIDHandler) StopEffect(id uint8) {
 // RAMプールの利用可能量を総サイズに戻し、nextEIDを1にリセットします。
 func (m *PIDHandler) FreeAllEffects() {
 	m.effectPool.FreeAll()
-	m.pidBlockLoad.RamPoolAvailable = MEMORY_SIZE
-	//println("FreeAllEffects", MEMORY_SIZE)
+	m.pidBlockLoad.RamPoolAvailable = m.ramPoolSize
 }
 
 // FreeEffect は指定されたインデックスのエフェクトを解放します。
@@ -377,8 +382,12 @@ func (m *PIDHandler) FreeAllEffects() {
 // Parameters:
 //   - id: 解放するエフェクトのブロックインデックス
 func (m *PIDHandler) FreeEffect(id uint8) {
+	effect := m.effectPool.Get(id)
+	if effect == nil || effect.State() == effects.EffFree {
+		return
+	}
 	m.effectPool.Free(id)
-	if m.pidBlockLoad.RamPoolAvailable != 0 {
+	if m.pidBlockLoad.RamPoolAvailable+SIZE_EFFECT <= m.ramPoolSize {
 		m.pidBlockLoad.RamPoolAvailable += SIZE_EFFECT
 	}
 }
@@ -401,15 +410,15 @@ func (m *PIDHandler) SetEffect(b []byte) {
 	}
 	effect.SetEffectParam(effects.EffectParam{
 		EffectType:            effects.EffectType(v.EffectType),
-		Duration:              q16.Fixed(int32(v.Duration) * q16.Scale / 1000),
-		TriggerRepeatInterval: q16.Fixed(int32(v.TriggerRepeatInterval) * q16.Scale / 1000),
-		SamplePeriod:          q16.Fixed(int32(v.SamplePeriod) * q16.Scale / 1000),
+		Duration:              q16.Fixed(int64(v.Duration) * int64(q16.Scale) / 1000),
+		TriggerRepeatInterval: q16.Fixed(int64(v.TriggerRepeatInterval) * int64(q16.Scale) / 1000),
+		SamplePeriod:          q16.Fixed(int64(v.SamplePeriod) * int64(q16.Scale) / 1000),
 		Gain:                  q16.Fixed(int32(v.Gain) * q16.Scale / 255),
 		TriggerButton:         v.TriggerButton,
 		EnableAxis:            v.EnableAxis,
 		DirectionX:            v.DirectionX,
 		DirectionY:            v.DirectionY,
-		StartDelay:            q16.Fixed(int32(v.StartDelay) * q16.Scale / 1000),
+		StartDelay:            q16.Fixed(int64(v.StartDelay) * int64(q16.Scale) / 1000),
 	})
 	utils.PrintString("SetEffect: ")
 	utils.PrintUint(uint64(v.EffectBlockIndex))
@@ -433,10 +442,10 @@ func (m *PIDHandler) SetEnvelope(b []byte) {
 		return
 	}
 	effect.SetEnvelope(effects.Envelope{
-		AttackLevel: q16.Fixed(int32(v.AttackLevel) * q16.Scale / 255),
-		FadeLevel:   q16.Fixed(int32(v.FadeLevel) * q16.Scale / 255),
-		AttackTime:  q16.Fixed(int32(v.AttackTime) * q16.Scale / 1000),
-		FadeTime:    q16.Fixed(int32(v.FadeTime) * q16.Scale / 1000),
+		AttackLevel: q16.Fixed(int64(v.AttackLevel) * int64(q16.Scale) / 255),
+		FadeLevel:   q16.Fixed(int64(v.FadeLevel) * int64(q16.Scale) / 255),
+		AttackTime:  q16.Fixed(int64(v.AttackTime) * int64(q16.Scale) / 1000),
+		FadeTime:    q16.Fixed(int64(v.FadeTime) * int64(q16.Scale) / 1000),
 	})
 }
 
@@ -448,7 +457,8 @@ func (m *PIDHandler) SetEnvelope(b []byte) {
 func (m *PIDHandler) SetCondition(b []byte) {
 	var v SetConditionOutputData
 	_ = v.UnmarshalBinary(b)
-	axis := v.ParameterBlockOffset
+	// ParameterBlockOffset は下位4ビット（上位は Type Specific Block Offset が同居する）
+	axis := v.ParameterBlockOffset & 0x0F
 	effect := m.effectPool.Get(v.EffectBlockIndex)
 	if effect == nil {
 		return
@@ -479,8 +489,9 @@ func (m *PIDHandler) SetPeriodic(b []byte) {
 	effect.SetPeriodicParam(effects.PeriodicParam{
 		Magnitude: q16.Fixed(int32(v.Magnitude) * q16.Scale / 32767),
 		Offset:    q16.Fixed(int32(v.Offset) * q16.Scale / 10000),
-		Phase:     q16.Mul(q16.Fixed(int32(v.Phase)*q16.Scale/255), q16.Period),
-		Period:    q16.Fixed(int32(v.Period) * q16.Scale / 1000),
+		// Phase は 0.01度単位で 0..35999（一周 = 36000）
+		Phase:  q16.Mul(q16.Fixed(int64(v.Phase)*int64(q16.Scale)/36000), q16.Period),
+		Period: q16.Fixed(int64(v.Period) * int64(q16.Scale) / 1000),
 	})
 }
 
@@ -584,7 +595,7 @@ func (m *PIDHandler) BlockFree(b []byte) {
 		m.FreeAllEffects()
 		return
 	}
-	m.effectPool.Free(v.EffectBlockIndex)
+	m.FreeEffect(v.EffectBlockIndex)
 }
 
 // DeviceControl はHIDレポート0x0C（Device Control Output）を処理します。

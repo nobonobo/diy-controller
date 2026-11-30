@@ -195,10 +195,16 @@ func (e *Effect) Envelope() Envelope {
 }
 
 func (e *Effect) SetCondition(axis uint8, condition Condition) {
+	if int(axis) >= len(e.conditions) {
+		return
+	}
 	e.conditions[axis] = condition
 }
 
 func (e *Effect) Condition(axis uint8) Condition {
+	if int(axis) >= len(e.conditions) {
+		return Condition{}
+	}
 	return e.conditions[axis]
 }
 
@@ -239,16 +245,22 @@ func (e *Effect) ApplyEnvelope(torque q16.Fixed) q16.Fixed {
 	return q16.Mul(torque, e.envelope.AttackLevel)
 }
 
+// Tick はエフェクトの経過時間を進め、停止処理の完了を判定します。
+// プールの Calc から1ティックに1回だけ呼ばれる前提で、Calc 本体とは分離されています。
+func (e *Effect) Tick(delta q16.Fixed) {
+	if !e.IsPlaying() {
+		return
+	}
+	e.elapsedTime += delta
+	if e.state == EffStopping && e.elapsedTime >= e.totalDuration+e.envelope.FadeTime {
+		e.state = EffAllocated
+	}
+}
+
+// Calc は指定軸に対するトルクを計算します（経過時間は進めません）。
 func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {
 	if !e.IsPlaying() {
 		return q16.Zero
-	}
-	e.elapsedTime += params.Delta
-	if e.state == EffStopping {
-		if e.elapsedTime >= e.totalDuration+e.envelope.FadeTime {
-			e.state = EffAllocated
-			return q16.Zero
-		}
 	}
 	switch e.param.EffectType {
 	case EffConstant:
