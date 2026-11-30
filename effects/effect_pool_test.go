@@ -152,6 +152,34 @@ func TestFiniteEffectAutoStops(t *testing.T) {
 	}
 }
 
+// 再生中の再スタートで経過時間がリセットされ、自動停止が先送りされる
+func TestRestartExtendsFiniteEffect(t *testing.T) {
+	pool := NewEffectPool(2)
+	id := pool.Allocate()
+	eff := pool.Get(id)
+	eff.SetEffectParam(EffectParam{
+		EffectType: EffConstant,
+		Gain:       q16.FromInt(1),
+		Duration:   delta * 10,
+	})
+	eff.SetPeriodicParam(PeriodicParam{Magnitude: half})
+	eff.Start()
+	params := &Params{Delta: delta}
+
+	for i := 0; i < 9; i++ {
+		pool.Calc(params, 0)
+	}
+	eff.Start() // ホストからの再スタート
+	for i := 0; i < 9; i++ {
+		if got := pool.Calc(params, 0); got != -half {
+			t.Fatalf("after restart tick %d: torque = %v, want %v (still playing)", i+1, got, -half)
+		}
+	}
+	if got := pool.Calc(params, 0); got != q16.Zero {
+		t.Errorf("after restart tick 10: torque = %v, want 0 (auto-stopped)", got)
+	}
+}
+
 // Phase オフセットが正弦波の位相をずらす
 func TestSinePhaseOffset(t *testing.T) {
 	pool := NewEffectPool(2)
@@ -223,29 +251,6 @@ func TestSawtoothUpMidpoint(t *testing.T) {
 }
 
 // TriggerButton 指定時はそのボタンが押されている間だけ力が出る
-func TestTriggerButtonGatesOutput(t *testing.T) {
-	pool := NewEffectPool(2)
-	id := pool.Allocate()
-	eff := pool.Get(id)
-	eff.SetEffectParam(EffectParam{
-		EffectType:    EffConstant,
-		Gain:          q16.FromInt(1),
-		TriggerButton: 1,
-	})
-	eff.SetPeriodicParam(PeriodicParam{Magnitude: half})
-	eff.Start()
-
-	if got := pool.Calc(&Params{Delta: delta, Buttons: 0}, 0); got != q16.Zero {
-		t.Errorf("no button: torque = %v, want 0", got)
-	}
-	if got := pool.Calc(&Params{Delta: delta, Buttons: 0b10}, 0); got != q16.Zero {
-		t.Errorf("wrong button: torque = %v, want 0", got)
-	}
-	if got := pool.Calc(&Params{Delta: delta, Buttons: 0b01}, 0); got != -half {
-		t.Errorf("trigger pressed: torque = %v, want %v", got, -half)
-	}
-}
-
 // カスタム波形: ダウンロードしたサンプルがサンプル周期ごとに再生される
 func TestCustomForcePlayback(t *testing.T) {
 	pool := NewEffectPool(2)

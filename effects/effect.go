@@ -12,7 +12,6 @@ type Params struct {
 	Angle    q16.Fixed // Angle [rad]
 	Velocity q16.Fixed // Velocity [rad/sec]
 	Accel    q16.Fixed // Acceleration [rad/sec^2]
-	Buttons  uint16    // デバイスのボタン状態（bit i = ボタン i+1、TriggerButton 判定用）
 }
 
 type EffectParam struct {
@@ -106,7 +105,8 @@ func (e *Effect) Start() {
 	if e.state == EffFree {
 		e.state = EffAllocated
 	}
-	if e.state == EffAllocated {
+	// 再生中の再スタートでも経過時間をリセットする（ホストの再送で再生が延命される）
+	if e.state == EffAllocated || e.state == EffPlaying {
 		e.elapsedTime = q16.Zero
 		e.streaming = false // 再生開始時はダウンロード波形から（ストリームは再送で有効化）
 		e.state = EffPlaying
@@ -343,12 +343,6 @@ func (e *Effect) phaseAngle() q16.Fixed {
 func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {
 	if !e.IsPlaying() {
 		return q16.Zero
-	}
-	// トリガーボタン指定時は、そのボタンが押されている間だけ力を出す
-	if e.param.TriggerButton != 0 {
-		if params.Buttons&(1<<(e.param.TriggerButton-1)) == 0 {
-			return q16.Zero
-		}
 	}
 	switch e.param.EffectType {
 	case EffConstant:

@@ -581,10 +581,30 @@ func (m *PIDHandler) EffectOperation(b []byte) {
 		case 0xff:
 			effect.SetDuration(q16.Zero)
 		default:
-			effect.SetDuration(q16.Mul(effect.EffectParam().Duration, q16.FromInt(int(v.LoopCount))))
+			// DirectInput の「無限」はドライバ側で記述子の論理最大 (32767ms) や
+			// 0xFFFF に丸められて届くため、その域の Duration は無限として扱う
+			if effect.EffectParam().Duration >= q16.Fixed(32767 * int64(q16.Scale) / 1000) {
+				effect.SetDuration(q16.Zero)
+			} else {
+				effect.SetDuration(q16.Mul(effect.EffectParam().Duration, q16.FromInt(int(v.LoopCount))))
+			}
 		}
 		m.StartEffect(v.EffectBlockIndex)
 	case EOStartSolo:
+		effect := m.effectPool.Get(v.EffectBlockIndex)
+		if effect == nil {
+			return
+		}
+		switch v.LoopCount {
+		case 0xff:
+			effect.SetDuration(q16.Zero)
+		default:
+			if effect.EffectParam().Duration >= q16.Fixed(32767 * int64(q16.Scale) / 1000) {
+				effect.SetDuration(q16.Zero)
+			} else {
+				effect.SetDuration(q16.Mul(effect.EffectParam().Duration, q16.FromInt(int(v.LoopCount))))
+			}
+		}
 		m.StopAllEffects()
 		m.StartEffect(v.EffectBlockIndex)
 	case EOStop:
