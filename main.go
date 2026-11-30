@@ -94,9 +94,9 @@ func main() {
 	cntl := controller.New(pool)
 	cntl.SetSettings(motor.DefaultSettings())
 	mot := motor.New(can)
-	if err := mot.Setup(); err != nil {
-		//println(err)
-		select {}
+	// モーターの電源が後から入っても復帰できるよう、応答があるまでリトライする
+	for err := mot.Setup(); err != nil; err = mot.Setup() {
+		time.Sleep(100 * time.Millisecond)
 	}
 	tick := time.NewTicker(time.Millisecond)
 	input := new(controller.Input)
@@ -117,8 +117,8 @@ func main() {
 		}
 		state, err := mot.State()
 		if err != nil {
-			//println(err)
-			select {}
+			// モーター無応答時はこのティックを捨てて次のティックで再試行する
+			continue
 		}
 		input.Angle = state.Angle
 		input.Velocity = state.Velocity
@@ -154,9 +154,7 @@ func main() {
 				fmt.Printf("steering: %d, out: %+v\n", steering, out)
 			}
 		*/
-		if err := mot.Output(out.Power); err != nil {
-			//println(err)
-			select {}
-		}
+		// 出力失敗は致命的ではないので無視し、次のティックで再送する
+		mot.Output(out.Power)
 	}
 }

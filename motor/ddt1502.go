@@ -4,7 +4,6 @@ package motor
 
 import (
 	"encoding/binary"
-	"runtime"
 	"time"
 
 	"github.com/nobonobo/q16"
@@ -33,6 +32,9 @@ const (
 )
 
 // DefaultSettings デフォルト設定
+// エフェクト経由の係数（KSpring/KSpringLimit/KDamper/KInertia/KFriction）は、
+// EffectPool.Calc の軸分離修正（旧実装は2軸合算で実質2倍だった）に合わせ、
+// 従来の体感を再現するため2倍の値を設定しています。
 func DefaultSettings() settings.Settings {
 	return settings.Settings{
 		Neutral:           q16.DegToRad(q16.FromFloat32(-8)),      // [deg]
@@ -40,10 +42,10 @@ func DefaultSettings() settings.Settings {
 		KLock:             q16.FromFloat32(0.5),                   // [N·m/rad]
 		KSpring:           q16.FromFloat32(0.0),                   // [N·m/rad]
 		KSpringDeadBand:   q16.DegToRad(q16.FromFloat32(1)),       // [deg]
-		KSpringLimit:      q16.FromFloat32(0.008),                 // [0.0, 1.0]
-		KDamper:           q16.FromFloat32(-2.0),                  // [N·m·s/rad] Damper (minus: cogging torque cancel)
+		KSpringLimit:      q16.FromFloat32(0.016),                 // [0.0, 1.0]
+		KDamper:           q16.FromFloat32(-4.0),                  // [N·m·s/rad] Damper (minus: cogging torque cancel)
 		KDamperDeadBand:   q16.FromFloat32(0.0),                   // [rad/s]
-		KInertia:          q16.FromFloat32(-0.03),                 // [N·m·s²/rad] inertia
+		KInertia:          q16.FromFloat32(-0.06),                 // [N·m·s²/rad] inertia
 		KInertiaDeadBand:  q16.FromFloat32(0.1),                   // [rad/s²]
 		KFriction:         q16.FromFloat32(0.0),                   // [N·m·s/rad] friction
 		KFrictionDeadBand: q16.FromFloat32(0),                     // [rad]
@@ -78,10 +80,7 @@ func New(can *mcp2515.Device) *DDT1502 {
 }
 
 func (m *DDT1502) read() (*mcp2515.CANMsg, error) {
-	for !m.can.Received() {
-		runtime.Gosched()
-	}
-	return m.can.Rx()
+	return WaitFrame(m.can)
 }
 
 func (m *DDT1502) State() (state *State, err error) {
