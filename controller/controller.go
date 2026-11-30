@@ -226,6 +226,9 @@ func (c *Controller) Update(state *Input, axis int) *Output {
 		Angle:    angle,
 		Velocity: state.Velocity,
 		Accel:    accel,
+		// gamepad は mu で保護されているため、保持中の RLock の下で直接読む
+		// （GamePad() アクセサは再入 RLock になるので使わない）
+		Buttons: c.gamepad.Buttons,
 	}
 	// トルク合計
 	sysOutput := c.systemEffects.Calc(params, axis)

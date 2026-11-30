@@ -12,6 +12,7 @@ type Params struct {
 	Angle    q16.Fixed // Angle [rad]
 	Velocity q16.Fixed // Velocity [rad/sec]
 	Accel    q16.Fixed // Acceleration [rad/sec^2]
+	Buttons  uint16    // デバイスのボタン状態（bit i = ボタン i+1、TriggerButton 判定用）
 }
 
 type EffectParam struct {
@@ -245,22 +246,51 @@ func (e *Effect) ApplyEnvelope(torque q16.Fixed) q16.Fixed {
 	return q16.Mul(torque, e.envelope.AttackLevel)
 }
 
-// Tick はエフェクトの経過時間を進め、停止処理の完了を判定します。
+// Tick はエフェクトの経過時間を進め、再生・停止の完了を判定します。
 // プールの Calc から1ティックに1回だけ呼ばれる前提で、Calc 本体とは分離されています。
 func (e *Effect) Tick(delta q16.Fixed) {
 	if !e.IsPlaying() {
 		return
 	}
 	e.elapsedTime += delta
+	// 有限時間エフェクトは総時間に達したら自動停止する
+	// （フェードは totalDuration の内側で完了する前提）
+	if e.state == EffPlaying && e.totalDuration > 0 && e.elapsedTime >= e.totalDuration {
+		e.state = EffAllocated
+		return
+	}
 	if e.state == EffStopping && e.elapsedTime >= e.totalDuration+e.envelope.FadeTime {
 		e.state = EffAllocated
 	}
+}
+
+// phaseAngle は周期波形の現在の位相角 [0, 2π) を返します。
+// 経過時間を周期で割った小数部から求め、PeriodicParam.Phase のオフセットを加えます。
+// Period が 0 の場合は 0 を返します。
+func (e *Effect) phaseAngle() q16.Fixed {
+	p := e.periodicParam.Period
+	if p == q16.Zero {
+		return q16.Zero
+	}
+	cycles := q16.Div(e.elapsedTime, p)
+	frac := cycles - q16.Trunc(cycles)
+	angle := q16.Mul(q16.Period, frac) + e.periodicParam.Phase
+	if angle >= q16.Period {
+		angle -= q16.Period
+	}
+	return angle
 }
 
 // Calc は指定軸に対するトルクを計算します（経過時間は進めません）。
 func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {
 	if !e.IsPlaying() {
 		return q16.Zero
+	}
+	// トリガーボタン指定時は、そのボタンが押されている間だけ力を出す
+	if e.param.TriggerButton != 0 {
+		if params.Buttons&(1<<(e.param.TriggerButton-1)) == 0 {
+			return q16.Zero
+		}
 	}
 	switch e.param.EffectType {
 	case EffConstant:
@@ -273,7 +303,7 @@ func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {
 		return q16.Mul(e.gains.RampGain, q16.Mul(e.param.Gain, torque))
 	case EffSquare: // Periodic
 		if e.periodicParam.Period != q16.Zero {
-			wave := q16.Sin(q16.Div(q16.Mul(q16.Period, e.elapsedTime), e.periodicParam.Period))
+			wave := q16.Sin(e.phaseAngle())
 			torque = q16.Mul(e.periodicParam.Magnitude, q16.Sign(wave))
 		}
 		torque = q16.Mul(e.param.Gain, e.ApplyEnvelope(torque))
@@ -281,7 +311,7 @@ func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {
 		return q16.Mul(e.gains.SquareGain, torque)
 	case EffSine: // Periodic
 		if e.periodicParam.Period != q16.Zero {
-			wave := q16.Sin(q16.Div(q16.Mul(q16.Period, e.elapsedTime), e.periodicParam.Period))
+			wave := q16.Sin(e.phaseAngle())
 			torque = q16.Mul(e.periodicParam.Magnitude, wave)
 		}
 		torque = q16.Mul(e.param.Gain, e.ApplyEnvelope(torque))
@@ -289,34 +319,35 @@ func (e *Effect) Calc(params *Params, axis int) (torque q16.Fixed) {
 		return q16.Mul(e.gains.SineGain, torque)
 	case EffTriangle: // Periodic
 		torque = q16.Zero
-		if e.Duration() != q16.Zero {
-			_, m := q16.DivMod(q16.Mul(q16.Period, e.elapsedTime), e.Duration())
+		if e.periodicParam.Period != q16.Zero {
+			angle := e.phaseAngle()
+			halfPi := q16.Div(q16.Pi, q16.FromInt(2))
+			var shape q16.Fixed
 			switch {
-			case m < q16.Pi:
-				torque = q16.Div(m, q16.Pi)
-			case m < q16.Period:
-				torque = q16.FromInt(2) - q16.Div(m, q16.Pi)
-			case m < q16.Period+q16.Pi:
-				torque = -(q16.Div(m, q16.Pi) - q16.FromInt(2))
-			default:
-				torque = q16.Div(m, q16.Pi) - q16.FromInt(4)
+			case angle < halfPi: // 0 → +1
+				shape = q16.Div(angle, halfPi)
+			case angle < q16.Pi: // +1 → 0
+				shape = q16.FromInt(2) - q16.Div(angle, halfPi)
+			case angle < q16.Pi+halfPi: // 0 → -1
+				shape = -q16.Div(angle-q16.Pi, halfPi)
+			default: // -1 → 0
+				shape = q16.Div(angle-q16.Period, halfPi)
 			}
+			torque = q16.Mul(e.periodicParam.Magnitude, shape)
 		}
 		torque = q16.Mul(e.param.Gain, e.ApplyEnvelope(torque))
 		torque += e.periodicParam.Offset
 		return q16.Mul(e.gains.TriangleGain, torque)
 	case EffSawtoothDown: // Periodic
-		if e.elapsedTime != q16.Zero {
-			_, m := q16.DivMod(q16.Mul(q16.Period, e.elapsedTime), e.periodicParam.Period)
-			torque = q16.Mul(e.periodicParam.Magnitude, q16.FromInt(1)-q16.Div(m, q16.Period))
+		if e.periodicParam.Period != q16.Zero {
+			torque = q16.Mul(e.periodicParam.Magnitude, q16.FromInt(1)-q16.Div(e.phaseAngle(), q16.Period))
 		}
 		torque = q16.Mul(e.param.Gain, e.ApplyEnvelope(torque))
 		torque += e.periodicParam.Offset
 		return q16.Mul(e.gains.SawtoothDownGain, torque)
 	case EffSawtoothUp: // Periodic
-		if e.elapsedTime != q16.Zero {
-			_, m := q16.DivMod(q16.Mul(q16.Period, e.elapsedTime), e.periodicParam.Period)
-			torque = q16.Mul(e.periodicParam.Magnitude, q16.Div(m, q16.Period))
+		if e.periodicParam.Period != q16.Zero {
+			torque = q16.Mul(e.periodicParam.Magnitude, q16.Div(e.phaseAngle(), q16.Period))
 		}
 		torque = q16.Mul(e.param.Gain, e.ApplyEnvelope(torque))
 		torque += e.periodicParam.Offset
