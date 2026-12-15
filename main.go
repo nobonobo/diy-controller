@@ -101,6 +101,15 @@ func main() {
 	tick := time.NewTicker(time.Millisecond)
 	input := new(controller.Input)
 	cnt := 0
+	// Idle detection: if every axis stays within the threshold of its
+	// reference value for 180s, stop sending HID reports until an axis
+	// moves beyond the threshold again.
+	const axisThreshold = 2000
+	const idleTimeout = 180 * time.Second
+	var refAxes [6]int
+	refInit := false
+	idleBegin := time.Now()
+	idle := false
 	//println("setup completed")
 	go func() {
 		for {
@@ -125,18 +134,27 @@ func main() {
 		out := cntl.Update(input, 0)
 		steering := steeringToHID(out.Angle, cntl.Settings().HalfOfL2L)
 		if cnt%10 == 0 {
+			var axes [6]int
+			axes[0] = steering
+			axes[2] = steering
 			js.SetAxis(0, steering)
 			js.SetAxis(2, steering)
 			if WithTrigger {
 				slider1, slider2 := TriggerUpdate()
+				axes[4] = int(slider1)
+				axes[5] = int(slider2)
 				js.SetAxis(4, int(slider1))
 				js.SetAxis(5, int(slider2))
 			}
 			gamepad := cntl.GamePad()
 			if gamepad != nil {
+				axes[1] = int(gamepad.YAxis)
+				axes[3] = int(gamepad.RxAxis)
 				js.SetAxis(1, int(gamepad.YAxis))
 				js.SetAxis(3, int(gamepad.RxAxis))
 				if !WithTrigger {
+					axes[4] = int(gamepad.RyAxis)
+					axes[5] = int(gamepad.RzAxis)
 					js.SetAxis(4, int(gamepad.RyAxis))
 					js.SetAxis(5, int(gamepad.RzAxis))
 				}
@@ -147,7 +165,31 @@ func main() {
 					js.SetHat(1, joystick.HatDirection(gamepad.Hat))
 				*/
 			}
-			js.SendState()
+			if !refInit {
+				refAxes = axes
+				refInit = true
+			}
+			active := false
+			for i, v := range axes {
+				d := v - refAxes[i]
+				if d < 0 {
+					d = -d
+				}
+				if d > axisThreshold {
+					active = true
+				}
+			}
+			now := time.Now()
+			if active {
+				refAxes = axes
+				idleBegin = now
+				idle = false
+			} else if now.Sub(idleBegin) > idleTimeout {
+				idle = true
+			}
+			if !idle {
+				js.SendState()
+			}
 		}
 		/*
 			if cnt%1000 == 0 {
